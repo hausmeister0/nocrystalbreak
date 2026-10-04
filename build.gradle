@@ -1,12 +1,15 @@
 plugins {
-	id 'net.fabricmc.fabric-loom' version "${loom_version}"
+	id 'dev.kikugie.loom-back-compat'
 	id 'maven-publish'
 }
 
 version = project.mod_version
-group = project.maven_group
 
-def mcVersion = project.minecraft_version
+// Minecraft and loader qualifiers belong to artifact names, not the mod version.
+def releaseArchiveVersion = "${project.mod_version}+mc${project.minecraft_version}-${project.loader}"
+tasks.withType(AbstractArchiveTask).configureEach {
+	archiveVersion.set(releaseArchiveVersion)
+}
 
 base {
 	archivesName = project.archives_base_name
@@ -38,25 +41,27 @@ loom {
 dependencies {
 	minecraft "com.mojang:minecraft:${project.minecraft_version}"
 
-	// Minecraft 26.x uses the non-obfuscated setup.
-	// Do not add Yarn mappings here.
-	implementation "net.fabricmc:fabric-loader:${project.loader_version}"
-	implementation "net.fabricmc.fabric-api:fabric-api:${project.fabric_api_version}"
+	// Use Mojang mappings for 1.21.x; 26.x is already unobfuscated.
+	loomx.applyMojangMappings()
+	modImplementation "net.fabricmc:fabric-loader:${project.loader_version}"
+	modImplementation "net.fabricmc.fabric-api:fabric-api:${project.fabric_api_version}"
 
 	// Optional integration with Mod Menu.
-	api "com.terraformersmc:modmenu:${project.modmenu_version}"
+	modApi "com.terraformersmc:modmenu:${project.modmenu_version}"
 
 	// Configuration library.
 	// Fabric API is excluded because it is already declared above.
-	api("me.shedaniel.cloth:cloth-config-fabric:${project.cloth_version}") {
+	modApi("me.shedaniel.cloth:cloth-config-fabric:${project.cloth_version}") {
 		exclude(group: "net.fabricmc.fabric-api")
 	}
 }
 
 def resourceProperties = [
-	version: project.version,
+	mod_id: project.mod_id,
+	version: project.mod_version,
 	minecraft_version: project.minecraft_version,
-	loader_version: project.loader_version
+	loader_version: project.loader_version,
+	java_version: project.java_version
 ]
 
 tasks.named("processResources", ProcessResources) {
@@ -76,31 +81,31 @@ tasks.named("processClientResources", ProcessResources) {
 }
 
 tasks.withType(JavaCompile).configureEach {
-	// Minecraft 26.x requires Java 25.
-	it.options.release = 25
+	// Each Minecraft target declares its required Java version.
+	it.options.release = project.java_version.toInteger()
 }
 
 java {
 	withSourcesJar()
 
 	toolchain {
-		languageVersion = JavaLanguageVersion.of(25)
+		languageVersion = JavaLanguageVersion.of(project.java_version.toInteger())
 	}
 
-	sourceCompatibility = JavaVersion.VERSION_25
-	targetCompatibility = JavaVersion.VERSION_25
+	sourceCompatibility = JavaVersion.toVersion(project.java_version)
+	targetCompatibility = JavaVersion.toVersion(project.java_version)
 }
 
 jar {
 	archiveBaseName.set(project.archives_base_name)
 
 	// Include both the mod version and the target Minecraft version in the output jar name.
-	// Example: modname-1.0.0+mc26.2.jar
-	archiveVersion.set("${project.mod_version}+mc${mcVersion}")
+	// Example: nocrystalbreak-S1+mc26.2-fabric.jar
+	archiveVersion.set(releaseArchiveVersion)
 
 	archiveClassifier.set("")
 
-	from("LICENSE") {
+	from(rootProject.file("LICENSE")) {
 		rename { "${it}_${project.archives_base_name}" }
 	}
 }
@@ -108,6 +113,7 @@ jar {
 publishing {
 	publications {
 		create("mavenJava", MavenPublication) {
+			groupId = project.maven_group
 			artifactId = project.archives_base_name
 			from components.java
 		}

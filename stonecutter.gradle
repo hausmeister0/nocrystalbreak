@@ -1,0 +1,104 @@
+plugins {
+	id 'dev.kikugie.stonecutter'
+}
+
+stonecutter.active '26.3'
+
+// Also accept the short form `gradlew :1.21.1` for a version build.
+subprojects.each { target ->
+	tasks.register(target.name) {
+		group = 'build'
+		description = "Builds Minecraft ${target.name}."
+		dependsOn "${target.path}:build"
+	}
+}
+
+tasks.register('buildActive') {
+	group = 'build'
+	description = 'Builds the active Minecraft version.'
+	dependsOn ":${stonecutter.current.project}:build"
+}
+
+tasks.register('buildAll') {
+	group = 'build'
+	description = 'Builds every registered Minecraft version.'
+	dependsOn subprojects.collect { "${it.path}:build" }
+}
+
+tasks.register('collectJars', Sync) {
+	group = 'build'
+	description = 'Builds every version and collects release jars in build/libs.'
+	dependsOn tasks.named('buildAll')
+	from(subprojects.collect { it.loomx.modJar.flatMap { task -> task.archiveFile } })
+	into layout.buildDirectory.dir('libs')
+}
+
+tasks.register('verifyReleaseJars') {
+	group = 'verification'
+	description = 'Checks every collected release jar for target metadata, resources and Java compatibility.'
+	dependsOn tasks.named('collectJars')
+	doLast {
+		def sharedResources = fileTree('src/client/resources').files.findAll { it.name != 'fabric.mod.json' }
+		def expectedNames = subprojects.collect {
+			"${it.archives_base_name}-${it.mod_version}+mc${it.minecraft_version}-${it.loader}.jar"
+		}.toSet()
+		def collection = layout.buildDirectory.dir('libs').get().asFile
+		if (collection.listFiles().collect { it.name }.toSet() != expectedNames) {
+			throw new GradleException('Collected files do not match the registered release jars.')
+		}
+		subprojects.each { target ->
+			def name = "${target.archives_base_name}-${target.mod_version}+mc${target.minecraft_version}-${target.loader}.jar"
+			new java.util.zip.ZipFile(new File(collection, name)).withCloseable { zip ->
+				def entries = zip.entries().toList()
+				if (entries.count { it.name == 'fabric.mod.json' } != 1) {
+					throw new GradleException("${name}: expected exactly one fabric.mod.json")
+				}
+				def metadata = new groovy.json.JsonSlurper().parse(zip.getInputStream(zip.getEntry('fabric.mod.json')))
+				if (metadata.id != target.mod_id || metadata.version != target.mod_version ||
+					metadata.depends.minecraft != target.minecraft_version ||
+					metadata.depends.java != ">=${target.java_version}" ||
+					metadata.depends.fabricloader != ">=${target.loader_version}") {
+					throw new GradleException("${name}: incorrect target metadata")
+				}
+				metadata.entrypoints.values().flatten().each { entrypoint ->
+					if (zip.getEntry(entrypoint.replace('.', '/') + '.class') == null) {
+						throw new GradleException("${name}: missing entrypoint ${entrypoint}")
+					}
+				}
+				sharedResources.each { resource ->
+					def path = rootProject.file('src/client/resources').toPath().relativize(resource.toPath()).toString().replace('\\', '/')
+					def entry = zip.getEntry(path)
+					if (entry == null || !java.util.Arrays.equals(zip.getInputStream(entry).bytes, resource.bytes)) {
+						throw new GradleException("${name}: missing or changed shared resource ${path}")
+					}
+				}
+				def classes = entries.findAll { it.name.startsWith('com/mrkoszos/') && it.name.endsWith('.class') }
+				if (classes.empty) throw new GradleException("${name}: no mod classes")
+				def clientBytecode = new String(zip.getInputStream(zip.getEntry(
+					'com/mrkoszos/nocrystalbreak/client/NoCrystalBreakClient.class'
+				)).bytes, java.nio.charset.StandardCharsets.ISO_8859_1)
+				if (target.java_version == '21') {
+					if (!clientBytecode.contains('net/minecraft/class_') || clientBytecode.contains('net/minecraft/client/Minecraft')) {
+						throw new GradleException("${name}: expected a remapped intermediary release jar")
+					}
+				} else if (!clientBytecode.contains('net/minecraft/client/Minecraft')) {
+					throw new GradleException("${name}: expected unobfuscated Minecraft references")
+				}
+				classes.each { entry ->
+					zip.getInputStream(entry).withCloseable { stream ->
+						def data = new DataInputStream(stream)
+						if (data.readInt() != (int) 0xCAFEBABE) throw new GradleException("${name}: invalid class")
+						data.readUnsignedShort()
+						if (data.readUnsignedShort() != target.java_version.toInteger() + 44) {
+							throw new GradleException("${name}: incorrect Java bytecode version")
+						}
+					}
+				}
+				if (zip.getEntry("LICENSE_${target.archives_base_name}") == null) {
+					throw new GradleException("${name}: missing license")
+				}
+				logger.lifecycle("Verified ${name}: Minecraft ${metadata.depends.minecraft}, Java ${target.java_version}, ${classes.size()} classes")
+			}
+		}
+	}
+}

@@ -1,6 +1,6 @@
 {
   "schemaVersion": 1,
-  "id": "nocrystalbreak",
+  "id": "${mod_id}",
   "version": "${version}",
   "name": "Safe Crystals",
   "description": "Faster, safer crystal placement.",
@@ -18,10 +18,11 @@
     "modmenu": ["com.mrkoszos.nocrystalbreak.client.ModMenuIntegration"]
   },
   "depends": {
-    "fabricloader": "*",
-    "minecraft": "*",
-    "java": ">=21",
-    "fabric-api": "*"
+    "fabricloader": ">=${loader_version}",
+    "minecraft": "${minecraft_version}",
+    "java": ">=${java_version}",
+    "fabric-api": "*",
+    "cloth-config": "*"
   },
   "custom": {
     "modmenu": {
