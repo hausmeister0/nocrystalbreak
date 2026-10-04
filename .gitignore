@@ -1,40 +1,44 @@
-# gradle
-
+# Gradle and generated output (also applies inside versions/<minecraft>/).
 .gradle/
 build/
 out/
 classes/
 
-# eclipse
-
-*.launch
-
-# idea
-
+# Local IDE configuration and generated project files.
 .idea/
+.vscode/
+.settings/
 *.iml
 *.ipr
 *.iws
-
-# vscode
-
-.settings/
-.vscode/
+*.launch
 bin/
 .classpath
 .project
 
-# macos
-
-*.DS_Store
-
-# fabric
-
+# Minecraft development instances, including configs, saves and logs.
 run/
+logs/
+*.log
 
-# java
+# Local scratch files and editor backups.
+tmp/
+temp/
+*.tmp
+*.temp
+*.bak
+*.orig
+*.rej
+*~
+.DS_Store
+Thumbs.db
+Desktop.ini
 
+# JVM diagnostic output.
 hs_err_*.log
 replay_*.log
 *.hprof
 *.jfr
+
+# Keep Gradle wrapper binaries and versions/*/gradle.properties tracked.
+# Stonecutter generated sources live under ignored build/ directories.
